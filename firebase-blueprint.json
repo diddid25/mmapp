@@ -1,0 +1,253 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Public role and workspace linkage metadata for a registered B:ON trainer or member.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the user",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display name of the trainer or member",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "role": {
+          "type": "string",
+          "description": "Account role in B:ON",
+          "enum": ["trainer", "member"]
+        },
+        "centerName": {
+          "type": "string",
+          "description": "Fitness center name for trainers or linked center for members",
+          "maxLength": 100
+        },
+        "trainerCode": {
+          "type": "string",
+          "description": "Unique invite code generated for trainer accounts",
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9-]+$"
+        },
+        "assignedTrainerCode": {
+          "type": "string",
+          "description": "Linked trainer invite code for member accounts",
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9-]+$"
+        },
+        "assignedTrainerName": {
+          "type": "string",
+          "description": "Linked trainer display name for member accounts",
+          "maxLength": 60
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp"
+        }
+      },
+      "required": ["uid", "name", "role", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document for a registered B:ON user.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the parent user document",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "User email address",
+          "maxLength": 120
+        },
+        "phone": {
+          "type": "string",
+          "description": "User phone number",
+          "maxLength": 30
+        },
+        "birthdate": {
+          "type": "string",
+          "description": "Date of birth (YYYY-MM-DD)",
+          "maxLength": 20
+        },
+        "gender": {
+          "type": "string",
+          "description": "Gender selection for member accounts",
+          "enum": ["male", "female", ""]
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp"
+        }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "TrainerCodeDirectory": {
+      "title": "TrainerCodeDirectory",
+      "description": "Non-PII trainer invite code lookup document linking a unique code to a trainer workspace.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Unique trainer invite code (e.g., TR-892A)",
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9-]+$"
+        },
+        "trainerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning trainer",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "trainerName": {
+          "type": "string",
+          "description": "Display name of the trainer",
+          "maxLength": 60
+        },
+        "centerName": {
+          "type": "string",
+          "description": "Fitness center name",
+          "maxLength": 100
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last-updated timestamp"
+        }
+      },
+      "required": ["code", "trainerUid", "trainerName", "centerName", "updatedAt"]
+    },
+    "TrainerWorkspace": {
+      "title": "TrainerWorkspace",
+      "description": "Trainer workspace root holding operating rules, work hours, and booking policies.",
+      "type": "object",
+      "properties": {
+        "trainerCode": {
+          "type": "string",
+          "maxLength": 32,
+          "pattern": "^[A-Z0-9-]+$"
+        },
+        "trainerUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "trainerName": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "centerName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "operatingSettings": {
+          "type": "object",
+          "description": "Cancellation rules, booking horizon, lunch break, and weekly schedule"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["trainerCode", "trainerUid", "trainerName", "centerName", "operatingSettings", "createdAt", "updatedAt"]
+    },
+    "WorkspaceAccess": {
+      "title": "WorkspaceAccess",
+      "description": "Authorization membership record linking a user UID to a trainer workspace.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["trainer", "member"]
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "role", "joinedAt"]
+    },
+    "WorkspaceBoard": {
+      "title": "WorkspaceBoard",
+      "description": "Real-time workspace state board (schedule, members, or payments).",
+      "type": "object",
+      "properties": {
+        "boardType": {
+          "type": "string",
+          "enum": ["schedule", "members", "payments"]
+        },
+        "scheduleMap": {
+          "type": "object",
+          "description": "Date-keyed schedule slots (pending, confirmed, blocked, workout logs)"
+        },
+        "approvalRequests": {
+          "type": "array",
+          "description": "Pending member booking approval requests"
+        },
+        "members": {
+          "type": "array",
+          "description": "Registered members with session counts, InBody history, and coaching memos"
+        },
+        "payments": {
+          "type": "array",
+          "description": "Monthly PT payment records"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["boardType", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Non-PII account metadata for registered B:ON trainers and members."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Strictly owner-only PII subcollection (email, phone, birthdate, gender)."
+    },
+    "/trainerCodes/{code}": {
+      "schema": { "$ref": "#/entities/TrainerCodeDirectory" },
+      "description": "Invite code lookup table mapping trainer codes to trainer workspaces."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/TrainerWorkspace" },
+      "description": "Trainer workspace configuration and operating settings."
+    },
+    "/workspaces/{workspaceId}/access/{memberUid}": {
+      "schema": { "$ref": "#/entities/WorkspaceAccess" },
+      "description": "Membership gate granting read/booking access to a workspace."
+    },
+    "/workspaces/{workspaceId}/boards/{boardId}": {
+      "schema": { "$ref": "#/entities/WorkspaceBoard" },
+      "description": "Real-time synchronized boards for schedule, members, and payments."
+    }
+  }
+}

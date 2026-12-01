@@ -1,0 +1,341 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Hardened Global Helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidCode(code) {
+      return code is string && code.size() >= 1 && code.size() <= 32 && code.matches('^[A-Z0-9-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isWorkspaceTrainer(workspaceId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/workspaces/$(workspaceId))
+        && get(/databases/$(database)/documents/workspaces/$(workspaceId)).data.trainerUid == request.auth.uid;
+    }
+
+    function isWorkspaceMember(workspaceId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/workspaces/$(workspaceId)/access/$(request.auth.uid));
+    }
+
+    function isWorkspaceParticipant(workspaceId) {
+      return isWorkspaceTrainer(workspaceId) || isWorkspaceMember(workspaceId);
+    }
+
+    // 3. Entity Validation Blueprints
+    function isValidUserPublicProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'name', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'uid',
+          'name',
+          'role',
+          'centerName',
+          'trainerCode',
+          'assignedTrainerCode',
+          'assignedTrainerName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 60
+        && data.role is string
+        && data.role in ['trainer', 'member']
+        && (!('centerName' in data) || (data.centerName is string && data.centerName.size() <= 100))
+        && (!('trainerCode' in data) || isValidCode(data.trainerCode))
+        && (!('assignedTrainerCode' in data) || isValidCode(data.assignedTrainerCode))
+        && (!('assignedTrainerName' in data) || (data.assignedTrainerName is string && data.assignedTrainerName.size() <= 60))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phone', 'birthdate', 'gender', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 120
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 30))
+        && (!('birthdate' in data) || (data.birthdate is string && data.birthdate.size() <= 20))
+        && (!('gender' in data) || (data.gender is string && data.gender in ['male', 'female', ''] && data.gender.size() <= 10))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTrainerCodeDoc(data, code) {
+      return data.keys().hasAll(['code', 'trainerUid', 'trainerName', 'centerName', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'trainerUid', 'trainerName', 'centerName', 'updatedAt'])
+        && isValidCode(data.code)
+        && data.code == code
+        && isValidId(data.trainerUid)
+        && data.trainerName is string
+        && data.trainerName.size() >= 1
+        && data.trainerName.size() <= 60
+        && data.centerName is string
+        && data.centerName.size() <= 100
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceDoc(data, workspaceId) {
+      return data.keys().hasAll(['trainerCode', 'trainerUid', 'trainerName', 'centerName', 'operatingSettings', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['trainerCode', 'trainerUid', 'trainerName', 'centerName', 'operatingSettings', 'createdAt', 'updatedAt'])
+        && isValidCode(data.trainerCode)
+        && data.trainerCode == workspaceId
+        && isValidId(data.trainerUid)
+        && data.trainerName is string
+        && data.trainerName.size() >= 1
+        && data.trainerName.size() <= 60
+        && data.centerName is string
+        && data.centerName.size() <= 100
+        && data.operatingSettings is map
+        && data.operatingSettings.keys().hasAll(['centerName', 'cancellationRule', 'cancellationNotice', 'weeklySchedule', 'lunchBreak', 'bookingHorizonWeeks'])
+        && data.operatingSettings.keys().hasOnly(['centerName', 'cancellationRule', 'cancellationNotice', 'weeklySchedule', 'lunchBreak', 'bookingHorizonWeeks'])
+        && data.operatingSettings.centerName is string
+        && data.operatingSettings.centerName.size() <= 100
+        && data.operatingSettings.cancellationRule is string
+        && data.operatingSettings.cancellationRule in ['24h', '12h', '6h', 'no-same-day']
+        && data.operatingSettings.cancellationNotice is string
+        && data.operatingSettings.cancellationNotice.size() <= 300
+        && data.operatingSettings.weeklySchedule is map
+        && data.operatingSettings.lunchBreak is map
+        && data.operatingSettings.bookingHorizonWeeks is int
+        && data.operatingSettings.bookingHorizonWeeks in [1, 2, 4]
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceAccess(data, memberUid) {
+      return data.keys().hasAll(['uid', 'role', 'joinedAt'])
+        && data.keys().hasOnly(['uid', 'role', 'joinedAt'])
+        && isValidId(data.uid)
+        && data.uid == memberUid
+        && data.role is string
+        && data.role in ['trainer', 'member']
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidWorkspaceBoard(data, boardId) {
+      return data.updatedAt is timestamp
+        && data.boardType is string
+        && data.boardType == boardId
+        && (
+          (
+            boardId == 'schedule'
+            && data.keys().hasAll(['boardType', 'scheduleMap', 'approvalRequests', 'updatedAt'])
+            && data.keys().hasOnly(['boardType', 'scheduleMap', 'approvalRequests', 'updatedAt'])
+            && data.scheduleMap is map
+            && data.approvalRequests is list
+            && data.approvalRequests.size() <= 500
+            && (data.approvalRequests.size() == 0 || data.approvalRequests[0] is map)
+          ) || (
+            boardId == 'members'
+            && data.keys().hasAll(['boardType', 'members', 'updatedAt'])
+            && data.keys().hasOnly(['boardType', 'members', 'updatedAt'])
+            && data.members is list
+            && data.members.size() <= 500
+            && (data.members.size() == 0 || data.members[0] is map)
+          ) || (
+            boardId == 'payments'
+            && data.keys().hasAll(['boardType', 'payments', 'updatedAt'])
+            && data.keys().hasOnly(['boardType', 'payments', 'updatedAt'])
+            && data.payments is list
+            && data.payments.size() <= 500
+            && (data.payments.size() == 0 || data.payments[0] is map)
+          )
+        );
+    }
+
+    // 4. User Public Profile Collection
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPublicProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserPublicProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'centerName', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['assignedTrainerCode', 'assignedTrainerName', 'centerName', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['trainerCode', 'centerName', 'updatedAt'])
+        );
+
+      allow delete: if false;
+
+      // 5. Isolated User PII Subcollection
+      match /private/{docId} {
+        allow get: if isValidId(userId) && docId == 'info' && isOwner(userId);
+        allow list: if false;
+
+        allow create: if isValidId(userId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isValidId(userId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidUserPrivateInfo(incoming(), userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'birthdate', 'gender', 'updatedAt']);
+
+        allow delete: if false;
+      }
+    }
+
+    // 6. Non-PII Trainer Invite Code Directory
+    match /trainerCodes/{code} {
+      allow get: if isValidCode(code);
+      allow list: if false;
+
+      allow create: if isValidCode(code)
+        && isSignedIn()
+        && isValidTrainerCodeDoc(incoming(), code)
+        && incoming().trainerUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidCode(code)
+        && isSignedIn()
+        && isValidTrainerCodeDoc(incoming(), code)
+        && existing().trainerUid == request.auth.uid
+        && incoming().code == existing().code
+        && incoming().trainerUid == existing().trainerUid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['trainerName', 'centerName', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // 7. Trainer Workspaces & Subcollections
+    match /workspaces/{workspaceId} {
+      allow get: if isValidCode(workspaceId)
+        && isSignedIn()
+        && (existing().trainerUid == request.auth.uid || isWorkspaceMember(workspaceId));
+      allow list: if false;
+
+      allow create: if isValidCode(workspaceId)
+        && isSignedIn()
+        && isValidWorkspaceDoc(incoming(), workspaceId)
+        && incoming().trainerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidCode(workspaceId)
+        && isSignedIn()
+        && isValidWorkspaceDoc(incoming(), workspaceId)
+        && existing().trainerUid == request.auth.uid
+        && incoming().trainerCode == existing().trainerCode
+        && incoming().trainerUid == existing().trainerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['trainerName', 'centerName', 'operatingSettings', 'updatedAt']);
+
+      allow delete: if false;
+
+      // Workspace Access Gate
+      match /access/{memberUid} {
+        allow get: if isValidCode(workspaceId)
+          && isValidId(memberUid)
+          && isSignedIn()
+          && (isOwner(memberUid) || isWorkspaceTrainer(workspaceId));
+        allow list: if false;
+
+        allow create: if isValidCode(workspaceId)
+          && isValidId(memberUid)
+          && isSignedIn()
+          && isOwner(memberUid)
+          && isValidWorkspaceAccess(incoming(), memberUid)
+          && incoming().joinedAt == request.time
+          && exists(/databases/$(database)/documents/workspaces/$(workspaceId));
+
+        allow update: if false;
+
+        allow delete: if isValidCode(workspaceId)
+          && isValidId(memberUid)
+          && isSignedIn()
+          && (isOwner(memberUid) || isWorkspaceTrainer(workspaceId));
+      }
+
+      // Real-Time Synchronized Boards (schedule, members, payments)
+      match /boards/{boardId} {
+        allow get: if isValidCode(workspaceId)
+          && boardId in ['schedule', 'members', 'payments']
+          && isSignedIn()
+          && isWorkspaceParticipant(workspaceId);
+        allow list: if false;
+
+        allow create: if isValidCode(workspaceId)
+          && boardId in ['schedule', 'members', 'payments']
+          && isSignedIn()
+          && isValidWorkspaceBoard(incoming(), boardId)
+          && incoming().updatedAt == request.time
+          && isWorkspaceParticipant(workspaceId);
+
+        allow update: if isValidCode(workspaceId)
+          && boardId in ['schedule', 'members', 'payments']
+          && isSignedIn()
+          && isValidWorkspaceBoard(incoming(), boardId)
+          && incoming().boardType == existing().boardType
+          && incoming().updatedAt == request.time
+          && isWorkspaceParticipant(workspaceId)
+          && (
+            (
+              boardId == 'schedule'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['scheduleMap', 'approvalRequests', 'updatedAt'])
+            ) || (
+              boardId == 'members'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['members', 'updatedAt'])
+            ) || (
+              boardId == 'payments'
+              && isWorkspaceTrainer(workspaceId)
+              && incoming().diff(existing()).affectedKeys().hasOnly(['payments', 'updatedAt'])
+            )
+          );
+
+        allow delete: if false;
+      }
+    }
+  }
+}
